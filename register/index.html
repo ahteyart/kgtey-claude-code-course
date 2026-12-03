@@ -79,6 +79,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .stepper input::placeholder{font-weight:400;font-size:15px}
 .course .price:empty{display:none}
+.loading{margin:0;padding:18px;color:var(--muted);text-align:center}
 #others{margin-top:4px}
 #others .who{margin-top:18px;color:var(--muted);font-size:14px}
 .person{margin-top:14px;padding:4px 16px 16px;border:1px solid var(--line-hi);border-radius:10px;background:var(--void)}
@@ -214,7 +215,21 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby0y-4n5AsaBBJxLLlbh
 const WA_NUMBER = "60127818766";
 const MAX_BYTES = 8 * 1024 * 1024;
 
-(function(){
+/* 课程资料：先读 Google Sheet 分页「课程设定 Courses」；读不到（网络慢 / 出错）就用 courses.js */
+(async function load(){
+  const box = document.getElementById("courses");
+  box.innerHTML = '<p class="loading">课程载入中…</p>';
+  try{
+    const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 6000);
+    const r = await fetch(SCRIPT_URL + "?courses=1", { signal: ctl.signal });
+    clearTimeout(t);
+    const j = await r.json();
+    if(j.ok && Array.isArray(j.courses) && j.courses.length) window.COURSES = j.courses;
+  }catch(x){ /* 用 courses.js 的资料 */ }
+  start();
+})();
+
+function start(){
   const f = document.getElementById("reg");
   const $ = id => document.getElementById(id);
   const err = $("err"), go = $("go");
@@ -423,7 +438,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
         ' 或<a href="'+waLink(d)+'" target="_blank" rel="noopener">用 WhatsApp 报名</a>并附上转账单。';
     }
   });
-})();
+}
 </script>
 </body>
 </html>

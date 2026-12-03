@@ -13,6 +13,7 @@
 const SHEET_ID = '1pPwhuKpCNG1wmw9vk_pIYFk21Q_kPKlxXjLCk-FJVjk';   // 课程报名 Registration 2026
 const FOLDER_ID = '1ErgYyjw08BTia7DecjBr94jzlwvcF5vo';             // Bank Slips 银行转账单
 const SHEET_NAME = '课程报名 Registration';
+const COURSE_SHEET = '课程设定 Courses';   // 在这个分页改课程、日期、价钱
 const MAX_PEOPLE = 50;
 const MAX_BYTES = 8 * 1024 * 1024; // 8MB
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
@@ -78,9 +79,38 @@ function doPost(e) {
   }
 }
 
-function doGet() {
+// 报名页打开时读 ?courses=1 —— 课程、日期、价钱从分页「课程设定 Courses」来
+function doGet(e) {
+  if (e && e.parameter && e.parameter.courses) {
+    try { return json({ ok: true, courses: readCourses() }); }
+    catch (err) { console.error(err); return json({ ok: false, error: 'server' }); }
+  }
   return json({ ok: true, service: 'shineondigital-register' });
 }
+
+// 一个日期一行：课程名称 | 说明 | 上课日期 | 已额满 | 1 人价钱 | 2 人以上每人价钱 | 开放报名
+function readCourses() {
+  const sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(COURSE_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const range = sh.getRange(2, 1, sh.getLastRow() - 1, 7);
+  const vals = range.getValues(), text = range.getDisplayValues();
+  const list = [], byName = {};
+  vals.forEach((v, r) => {
+    const name = text[r][0].trim(), date = text[r][2].trim();
+    if (!name || !date || v[6] !== true) return;          // 没勾「开放报名」就不显示
+    let c = byName[name];
+    if (!c) {
+      const price = num(v[4]);
+      c = byName[name] = { id: 'c' + (list.length + 1), name: name, note: text[r][1].trim(),
+        dates: [], price: price, groupPrice: num(v[5]) || price, maxPax: MAX_PEOPLE };
+      list.push(c);
+    }
+    c.dates.push({ label: date, full: v[3] === true });
+  });
+  return list.filter(c => c.price > 0);
+}
+
+function num(v) { return Number(String(v).replace(/[^0-9.]/g, '')) || 0; }
 
 // 防止公式注入（以 = + - @ 开头的内容在 Sheet 里会被当公式）
 function clean(v) {
