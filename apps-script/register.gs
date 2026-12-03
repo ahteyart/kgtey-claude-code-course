@@ -3,8 +3,8 @@
  *
  * Google Drive：Company / Shine on Digital / 课程报名 Registration /
  *   - 资料写进 Sheet「课程报名 Registration 2026」
- *       分页「课程报名 Registration」：一次报名一行（核对付款用）
- *       分页「学员名单 Attendees」：一位学员一行（开 invoice / 点名用）
+ *       分页「课程报名 Registration」：一位学员一行
+ *       同一次报名的学员共用一个报名编号；应付金额、转账单、处理状态只写在第 1 位（联系人）那一行
  *   - 银行转账单存进文件夹「Bank Slips 银行转账单」
  *
  * 部署步骤见 apps-script/README.md
@@ -13,13 +13,11 @@
 const SHEET_ID = '1pPwhuKpCNG1wmw9vk_pIYFk21Q_kPKlxXjLCk-FJVjk';   // 课程报名 Registration 2026
 const FOLDER_ID = '1ErgYyjw08BTia7DecjBr94jzlwvcF5vo';             // Bank Slips 银行转账单
 const SHEET_NAME = '课程报名 Registration';
-const PEOPLE_SHEET = '学员名单 Attendees';
 const MAX_PEOPLE = 50;
 const MAX_BYTES = 8 * 1024 * 1024; // 8MB
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
-const HEADERS = ['提交时间', '报名编号', '姓名', '公司名称', '联系号码', '行业', '电邮',
-  '课程', '上课日期', '人数', '学员总数', '其他学员', '应付金额 (RM)', '银行转账单', '备注', '处理状态'];
-const PEOPLE_HEADERS = ['报名编号', '第几位', '姓名', '联系号码', '公司名称', '课程', '上课日期', '提交时间'];
+const HEADERS = ['提交时间', '报名编号', '第几位', '姓名', '联系号码', '公司名称', '行业', '电邮',
+  '课程', '上课日期', '报名人数', '应付金额 (RM)', '银行转账单', '备注', '处理状态'];
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -44,11 +42,13 @@ function doPost(e) {
 
     const ss = SpreadsheetApp.openById(SHEET_ID);
     const sh = tab(ss, SHEET_NAME, HEADERS);
-    const ps = tab(ss, PEOPLE_SHEET, PEOPLE_HEADERS);
 
     const tz = Session.getScriptTimeZone() || 'Asia/Kuala_Lumpur';
     const now = new Date();
-    const id = 'REG-' + Utilities.formatDate(now, tz, 'yyMMdd') + '-' + String(sh.getLastRow()).padStart(3, '0');
+    const props = PropertiesService.getScriptProperties();          // 报名流水号（每次报名 +1，不会因为多行而跳号）
+    const seq = (Number(props.getProperty('seq')) || 0) + 1;
+    props.setProperty('seq', String(seq));
+    const id = 'REG-' + Utilities.formatDate(now, tz, 'yyMMdd') + '-' + String(seq).padStart(3, '0');
 
     const folder = DriveApp.getFolderById(FOLDER_ID);
     const ext = (String(d.file.name || '').match(/\.[a-z0-9]{2,5}$/i) || [''])[0];
@@ -59,17 +59,15 @@ function doPost(e) {
     // 第 1 位是联系人，后面是其他学员
     const others = (Array.isArray(d.others) ? d.others : []).slice(0, MAX_PEOPLE - 1);
     const everyone = [{ name: d.name, phone: d.phone, company: d.company }].concat(others);
-    const summary = others.map(p => clean(p.name) + ' / ' + String(p.phone || '').trim() + ' / ' + clean(p.company)).join('\n');
-
-    sh.appendRow([
-      now, id, clean(d.name), clean(d.company), asText(d.phone), clean(d.industry), clean(d.email),
-      clean(d.courseText), clean(d.dateText), clean(d.pax), everyone.length, summary, Number(d.amount) || '',
-      file.getUrl(), clean(d.note), '待核对'
-    ]);
-    ps.getRange(ps.getLastRow() + 1, 1, everyone.length, PEOPLE_HEADERS.length).setValues(
-      everyone.map((p, i) => [id, i + 1, clean(p.name), asText(p.phone), clean(p.company),
-        clean(d.courseText), clean(d.dateText), now])
-    );
+    const rows = everyone.map((p, i) => {
+      const first = i === 0;   // 第 1 位 = 联系人：付款资料只写在这一行
+      return [now, id, i + 1, clean(p.name), asText(p.phone), clean(p.company),
+        first ? clean(d.industry) : '', first ? clean(d.email) : '',
+        clean(d.courseText), clean(d.dateText), everyone.length,
+        first ? (Number(d.amount) || '') : '', first ? file.getUrl() : '', first ? clean(d.note) : '',
+        first ? '待核对' : ''];
+    });
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEADERS.length).setValues(rows);
 
     return json({ ok: true, id: id });
   } catch (err) {
